@@ -1,0 +1,1 @@
+{ "name": "limits-band", "version": "0.1.0", "description": "Always-on band above the prompt with usage limits (5h / 7d), reset countdown and context fill", "types": "./types/index.d.ts" }
