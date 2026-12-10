@@ -1,0 +1,1 @@
+{ "name": "auto-compact", "version": "0.1.0", "description": "Compacts the conversation by itself once the context window passes a threshold (80% by default), between turns. /autocompact sets it." }

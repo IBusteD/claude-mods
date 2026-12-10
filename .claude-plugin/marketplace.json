@@ -1,7 +1,23 @@
 {
   "name": "claude-mods",
-  "owner": { "name": "IBusteD" },
+  "owner": {
+    "name": "IBusteD"
+  },
   "plugins": [
-    { "name": "limits-band", "source": "./limits-band", "description": "Always-on band above the prompt with usage limits (5h / 7d), reset countdown and context fill" }
+    {
+      "name": "limits-band",
+      "source": "./limits-band",
+      "description": "Always-on band above the prompt with usage limits (5h / 7d), reset countdown and context fill"
+    },
+    {
+      "name": "sounds",
+      "source": "./sounds",
+      "description": "Sound cues: turn finished, Claude waits for you, usage limit warnings, errors, compaction"
+    },
+    {
+      "name": "auto-compact",
+      "source": "./auto-compact",
+      "description": "Compacts the conversation between turns once the context passes a threshold (80% by default)"
+    }
   ]
 }
