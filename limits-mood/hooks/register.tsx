@@ -6,6 +6,8 @@ import { makeColors } from './make-colors.js'
 
 const limits = atom({ plugin: 'limits-mood', key: 'limits' } as const, null)
 const isMuted = atom({ plugin: 'limits-mood', key: 'isMuted' } as const, false)
+// Меняется раз в минуту, чтобы полоса перерисовала оставшееся время
+const tick = atom({ plugin: 'limits-mood', key: 'tick' } as const, 0)
 
 type Sound = 'done' | 'need-you' | 'limit' | 'error' | 'compact'
 
@@ -102,7 +104,7 @@ function summary(l: Limits): string {
 const LABELS: Record<string, string> = { five_hour: '5 часов', seven_day: 'Неделя', spend_limit: 'Бюджет' }
 const WINDOW_MS: Record<string, number> = { five_hour: 5 * 3600_000, seven_day: 7 * 24 * 3600_000 }
 const DAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб']
-const SEGMENTS = 20
+const SEGMENTS = 30
 const EMPTY_COLOR = '#4a4a4a'
 
 function hhmm(d: Date): string {
@@ -117,6 +119,21 @@ function untilText(iso?: string): string {
   const now = new Date()
   const sameDay = d.toDateString() === now.toDateString()
   return sameDay ? `до ${hhmm(d)}` : `до ${DAYS[d.getDay()]} ${hhmm(d)}`
+}
+
+// Сколько осталось до сброса: «2ч 15м», «3д 4ч», «12м»
+function leftText(iso?: string): string {
+  if (iso === undefined) return ''
+  const ms = new Date(iso).getTime() - Date.now()
+  if (Number.isNaN(ms)) return ''
+  if (ms <= 0) return 'сброс сейчас'
+  const totalMin = Math.ceil(ms / 60000)
+  const d = Math.floor(totalMin / 1440)
+  const h = Math.floor((totalMin % 1440) / 60)
+  const m = totalMin % 60
+  if (d > 0) return `${d}д ${h}ч`
+  if (h > 0) return `${h}ч ${m}м`
+  return `${m}м`
 }
 
 // Темп: сколько потрачено против того, сколько времени окна прошло
@@ -159,11 +176,13 @@ let currentLevel: Level | null = null
 const alerted = new Set<string>() // "five_hour:80" и т.п., чтобы не пищать повторно
 let lastPlayAt = 0
 
-async function play($: EngineInterface, sound: Sound) {
-  if (await read($, isMuted)) return
-  const now = await $.clock.now()
-  if (now - lastPlayAt < 400) return // не накладывать звуки друг на друга
-  lastPlayAt = now
+async function play($: EngineInterface, sound: Sound, isTest = false) {
+  if (!isTest) {
+    if (await read($, isMuted)) return
+    const now = await $.clock.now()
+    if (now - lastPlayAt < 400) return // не накладывать звуки друг на друга
+    lastPlayAt = now
+  }
   const asset = `sounds/${sound}.wav`
   const surfaces = await $.session.surfaces()
   const hasApp = surfaces.some(s => s === 'desktop' || s === 'mobile')
@@ -227,7 +246,10 @@ async function measure($: EngineInterface, windows: readonly Window[], contextPe
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'limits', description: 'Показать лимиты использования' })
-    await $.command.register({ name: 'limits-sound', description: 'Включить/выключить звуки мода limits-mood' })
+    await $.command.register({ name: 'limits-sound', description: 'Вкл/выкл звуки; /limits-sound test — сыграть все' })
+    $.clock.every(60_000, () => {
+      void update($, tick, n => n + 1)
+    })
     const usage = await $.session.usage()
     // Сразу пометить уже пройденные пороги, чтобы не пищать при старте
     for (const w of usage.rateLimits) for (const m of [80, 95, 100]) if (w.percentUsed >= m) alerted.add(`${w.kind}:${m}`)
@@ -273,7 +295,22 @@ export const register: Register = on => {
     return { text: l === null ? 'Лимиты пока неизвестны.' : summary(l) }
   })
 
-  on('command.run', { command: 'limits-sound' }, async $ => {
+  on('command.run', { command: 'limits-sound' }, async ($, e) => {
+    if (e.args.trim() === 'test') {
+      const all: [Sound, string][] = [
+        ['done', 'готово'],
+        ['need-you', 'нужен ты'],
+        ['limit', 'лимит'],
+        ['error', 'ошибка'],
+        ['compact', 'сжатие'],
+      ]
+      for (const [sound, name] of all) {
+        $.ui.toast(`🔊 ${name}`)
+        await play($, sound, true)
+        await $.clock.sleep(600)
+      }
+      return { text: 'Сыграл все звуки: готово, нужен ты, лимит, ошибка, сжатие.' }
+    }
     const muted = await update($, isMuted, m => !m)
     return { text: muted ? 'Звуки выключены.' : 'Звуки включены.' }
   })
@@ -281,10 +318,29 @@ export const register: Register = on => {
   // Цветная полоса над полем ввода
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const l = await read($, limits)
-    if (e.props.hasSurvey || l === null || l.windows.length === 0) return next(e)
+    await read($, tick) // перерисовка раз в минуту
+    if (e.props.hasSurvey) return next(e)
     const { Box, Text } = $.ui.resolve(e)
-    const rows = l.windows.filter(w => w.kind in LABELS)
-    if (rows.length === 0) return next(e)
+    const rows = (l?.windows ?? []).filter(w => w.kind in LABELS)
+    if (rows.length === 0) {
+      // Лимиты приходят с первым ответом модели: до этого — серая заглушка, чтобы было видно, что мод работает
+      return (
+        <Box flexDirection="column">
+          {['5 часов', 'Неделя'].map(label => (
+            <Box key={`empty-${label}`} flexDirection="row" columnGap={2}>
+              <Box width={9}>
+                <Text dimColor>{label}</Text>
+              </Box>
+              <Text color={EMPTY_COLOR}>{'▌'.repeat(SEGMENTS)}</Text>
+              <Box width={5}>
+                <Text dimColor>—</Text>
+              </Box>
+              <Text dimColor>после первого ответа</Text>
+            </Box>
+          ))}
+        </Box>
+      )
+    }
     return (
       <Box flexDirection="column">
         {rows.map(w => {
@@ -302,13 +358,16 @@ export const register: Register = on => {
                   <Text dimColor hover={{ dimColor: false }}>{LABELS[w.kind] ?? w.kind}</Text>
                 </Box>
                 <Text>
-                  <Text color={color} bold>{'▉'.repeat(filled)}</Text>
-                  <Text color={EMPTY_COLOR}>{'▉'.repeat(SEGMENTS - filled)}</Text>
+                  <Text color={color}>{'▌'.repeat(filled)}</Text>
+                  <Text color={EMPTY_COLOR}>{'▌'.repeat(SEGMENTS - filled)}</Text>
                 </Text>
                 <Box width={5}>
                   <Text color={color} bold>{`${Math.round(w.percentUsed)}%`}</Text>
                 </Box>
-                <Text dimColor>{untilText(w.resetsAt)}</Text>
+                <Text dimColor>
+                  {untilText(w.resetsAt)}
+                  {leftText(w.resetsAt) === '' ? '' : ` · осталось ${leftText(w.resetsAt)}`}
+                </Text>
               </Box>
             </Box>
           )

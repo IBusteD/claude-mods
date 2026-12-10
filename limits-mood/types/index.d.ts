@@ -10,6 +10,6 @@ export type Limits = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'limits-mood': { limits: Limits | null; isMuted: boolean }
+    'limits-mood': { limits: Limits | null; isMuted: boolean; tick: number }
   }
 }
