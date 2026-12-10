@@ -2,6 +2,14 @@
 
 Mods for Claude Code.
 
+## limits-mood
+
+A band above the prompt with two rows, the 5-hour window and the week: a long segmented bar, the percent used and when it resets (`до 18:40`, `до пт 10:00`). Each row is green under 50%, yellow to 80% and red past it, and the app's accent and background follow the busiest window. Hover a row for advice: what to do at this level, your pace against the time elapsed in the window, and the reset time. Sound cues: done, Claude needs you, limit (80%, 95%, 100%), error and compaction. `/limits` prints the limits, `/limits-sound` toggles the sounds. On Windows terminals the sounds play through PowerShell. It replaces `limits-band` and `sounds`, so don't enable them together.
+
+```
+/plugin install limits-mood --marketplace IBusteD/claude-mods
+```
+
 ## limits-band
 
 An always-on row above the prompt that shows your usage limits: the 5-hour and 7-day windows as a bar with the percent used and the time until each resets, plus how full the context window is. Colors turn yellow at 70% and red at 90%. Limits appear after the first response and only on a Claude subscription; on API billing only the context fill is shown.
