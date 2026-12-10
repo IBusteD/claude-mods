@@ -11,6 +11,9 @@ const tick = atom({ plugin: 'limits-mood', key: 'tick' } as const, 0)
 
 type Sound = 'done' | 'need-you' | 'limit' | 'error' | 'compact'
 
+// Звук «готово» только для ответов, которые шли хотя бы столько
+const DONE_AFTER_MS = 15_000
+
 // ---------- Цвета по уровню лимита ----------
 
 const ACCENT: Record<Level, string> = {
@@ -262,10 +265,18 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Готово / ошибка
+  // Готово (только после ответа дольше 15 с) / ошибка
+  let turnStartedAt: number | undefined
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) turnStartedAt = await $.clock.now()
+    return next(e)
+  })
+
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      if (e.reason === 'answer') void play($, 'done')
+      const took = turnStartedAt === undefined ? 0 : (await $.clock.now()) - turnStartedAt
+      turnStartedAt = undefined
+      if (e.reason === 'answer' && took >= DONE_AFTER_MS) void play($, 'done')
       else if (e.reason === 'error' || e.reason === 'refusal') void play($, 'error')
     }
     return next(e)
